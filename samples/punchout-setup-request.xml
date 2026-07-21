@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cXML SYSTEM "http://xml.cxml.org/schemas/cXML/1.2.014/cXML.dtd">
+<cXML payloadID="20260715093000.42@acme.example" timestamp="2026-07-15T09:30:00-05:00">
+  <Header>
+    <From>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000001</Identity>
+      </Credential>
+    </From>
+    <To>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000002</Identity>
+      </Credential>
+    </To>
+    <Sender>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000001</Identity>
+        <SharedSecret>not-a-real-secret</SharedSecret>
+      </Credential>
+      <UserAgent>Acme Procurement 9.1</UserAgent>
+    </Sender>
+  </Header>
+  <Request deploymentMode="test">
+    <PunchOutSetupRequest operation="create">
+      <BuyerCookie>1CX3-2026-07-15-42</BuyerCookie>
+      <Extrinsic name="UserEmail">buyer@acme.example</Extrinsic>
+      <BrowserFormPost>
+        <URL>https://procurement.acme.example/punchout/return</URL>
+      </BrowserFormPost>
+      <SupplierSetup>
+        <URL>https://store.globex.example/punchout</URL>
+      </SupplierSetup>
+    </PunchOutSetupRequest>
+  </Request>
+</cXML>
