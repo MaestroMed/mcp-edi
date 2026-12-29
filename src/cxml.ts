@@ -1,6 +1,7 @@
 /**
- * cXML e-procurement parser: PunchOutSetupRequest / PunchOutSetupResponse
- * and OrderRequest documents.
+ * cXML e-procurement parser: the four documents of a PunchOut round trip
+ * (PunchOutSetupRequest, PunchOutSetupResponse, PunchOutOrderMessage,
+ * OrderRequest).
  *
  * Built on a minimal hand-written XML reader (recursive descent) — enough
  * for well-formed cXML payloads: elements, attributes, text, CDATA,
@@ -54,8 +55,12 @@ function decodeEntities(value: string): string {
   });
 }
 
+/** Deeper than any real cXML; keeps hostile input from exhausting the stack. */
+const MAX_DEPTH = 200;
+
 class XmlReader {
   private pos = 0;
+  private depth = 0;
   constructor(private readonly input: string) {}
 
   /** Parse the document and return its root element. */
@@ -157,6 +162,7 @@ class XmlReader {
 
   private parseElement(): XmlNode {
     if (this.input[this.pos] !== "<") throw new XmlParseError("Expected an element", this.pos);
+    if (++this.depth > MAX_DEPTH) throw new XmlParseError(`Elements are nested more than ${MAX_DEPTH} levels deep`, this.pos);
     this.pos++;
     const name = this.parseName();
     const attributes = this.parseAttributes();
@@ -165,6 +171,7 @@ class XmlReader {
     this.skipWhitespace();
     if (this.input.startsWith("/>", this.pos)) {
       this.pos += 2;
+      this.depth--;
       return node;
     }
     if (this.input[this.pos] !== ">") throw new XmlParseError(`Malformed start tag <${name}>`, this.pos);
@@ -185,6 +192,7 @@ class XmlReader {
         if (this.input[this.pos] !== ">") throw new XmlParseError(`Malformed closing tag </${name}>`, this.pos);
         this.pos++;
         node.text = textParts.join("").trim();
+        this.depth--;
         return node;
       }
       if (this.input.startsWith("<!--", this.pos)) {
@@ -250,6 +258,8 @@ export interface CxmlItem {
   unitPrice: CxmlMoney | null;
   description: string | null;
   unitOfMeasure: string | null;
+  /** True when the price is for a pack or another unit than the quantity. */
+  hasPriceBasis: boolean;
   classification: { domain: string | null; value: string | null } | null;
 }
 
@@ -257,8 +267,10 @@ export interface CxmlParseResult {
   standard: "cXML";
   payloadId: string | null;
   timestamp: string | null;
-  /** e.g. "PunchOutSetupRequest", "OrderRequest", "PunchOutSetupResponse". */
+  /** e.g. "PunchOutSetupRequest", "PunchOutOrderMessage", "OrderRequest". */
   documentType: string;
+  /** "production" or "test", from Request, Response or Message. */
+  deploymentMode: string | null;
   from: CxmlCredential | null;
   to: CxmlCredential | null;
   sender: CxmlSender | null;
@@ -266,12 +278,25 @@ export interface CxmlParseResult {
     operation: string | null;
     buyerCookie: string | null;
     browserFormPostUrl: string | null;
+    /** Number of ItemOut lines sent back for an edit or inspect session. */
+    itemCount: number;
+  } | null;
+  /** The cart a supplier site returns to the buyer. */
+  cart: {
+    buyerCookie: string | null;
+    operationAllowed: string | null;
+    total: CxmlMoney | null;
+    shipping: CxmlMoney | null;
+    tax: CxmlMoney | null;
+    items: CxmlItem[];
   } | null;
   order: {
     orderId: string | null;
     orderDate: string | null;
     orderType: string | null;
     total: CxmlMoney | null;
+    shipping: CxmlMoney | null;
+    tax: CxmlMoney | null;
     shipTo: CxmlAddress | null;
     billTo: CxmlAddress | null;
     items: CxmlItem[];
@@ -352,6 +377,7 @@ function readItem(itemOut: XmlNode): CxmlItem {
     unitPrice: readMoney(child(detail, "UnitPrice")),
     description: textOf(child(detail, "Description")),
     unitOfMeasure: textOf(child(detail, "UnitOfMeasure")),
+    hasPriceBasis: child(detail, "PriceBasisQuantity") !== null,
     classification: (() => {
       const c = child(detail, "Classification");
       return c === null ? null : { domain: c.attributes["domain"] ?? null, value: textOf(c) };
@@ -366,10 +392,12 @@ export function parseCxml(raw: string): CxmlParseResult {
     payloadId: null,
     timestamp: null,
     documentType,
+    deploymentMode: null,
     from: null,
     to: null,
     sender: null,
     punchOutSetup: null,
+    cart: null,
     order: null,
     response: null,
     issues,
@@ -404,14 +432,14 @@ export function parseCxml(raw: string): CxmlParseResult {
   // Requests must carry From/To/Sender; Responses ride on the HTTP reply
   // and legitimately have no Header.
   const header = child(root, "Header");
-  const isRequest = child(root, "Request") !== null;
+  const isRequest = child(root, "Request") !== null || child(root, "Message") !== null;
   let from: CxmlCredential | null = null;
   let to: CxmlCredential | null = null;
   let sender: CxmlSender | null = null;
   if (header === null) {
     if (isRequest) {
       issues.push(
-        issue("error", "MISSING_HEADER", "No <Header> element: cXML requests must carry From/To/Sender credentials.", { segment: "Header", expected: "Header with From, To and Sender" }),
+        issue("error", "MISSING_HEADER", "No <Header> element: cXML requests and messages must carry From/To/Sender credentials.", { segment: "Header", expected: "Header with From, To and Sender" }),
       );
     }
   } else {
@@ -442,11 +470,13 @@ export function parseCxml(raw: string): CxmlParseResult {
   // --- Body ---
   let documentType = "Unknown";
   let punchOutSetup: CxmlParseResult["punchOutSetup"] = null;
+  let cart: CxmlParseResult["cart"] = null;
   let order: CxmlParseResult["order"] = null;
   let response: CxmlParseResult["response"] = null;
 
   const request = child(root, "Request");
   const responseNode = child(root, "Response");
+  const messageNode = child(root, "Message");
 
   if (request !== null) {
     const posr = child(request, "PunchOutSetupRequest");
@@ -457,6 +487,7 @@ export function parseCxml(raw: string): CxmlParseResult {
         operation: posr.attributes["operation"] ?? null,
         buyerCookie: textOf(child(posr, "BuyerCookie")),
         browserFormPostUrl: textOf(descend(posr, "BrowserFormPost", "URL")),
+        itemCount: children(posr, "ItemOut").length,
       };
     } else if (orderRequest !== null) {
       documentType = "OrderRequest";
@@ -466,6 +497,8 @@ export function parseCxml(raw: string): CxmlParseResult {
         orderDate: orderHeader?.attributes["orderDate"] ?? null,
         orderType: orderHeader?.attributes["type"] ?? null,
         total: readMoney(child(orderHeader, "Total")),
+        shipping: readMoney(child(orderHeader, "Shipping")),
+        tax: readMoney(child(orderHeader, "Tax")),
         shipTo: readAddress(child(orderHeader, "ShipTo")),
         billTo: readAddress(child(orderHeader, "BillTo")),
         items: children(orderRequest, "ItemOut").map(readItem),
@@ -473,7 +506,7 @@ export function parseCxml(raw: string): CxmlParseResult {
     } else {
       documentType = request.children[0]?.name ?? "Request";
       issues.push(
-        issue("warning", "UNSUPPORTED_REQUEST", `Request payload <${documentType}> is not one of the deeply-parsed types (PunchOutSetupRequest, OrderRequest).`, { segment: documentType }),
+        issue("warning", "UNSUPPORTED_REQUEST", `Request payload <${documentType}> is not one of the deeply-parsed types (PunchOutSetupRequest, OrderRequest): only the header was checked.`, { segment: documentType }),
       );
     }
   } else if (responseNode !== null) {
@@ -485,9 +518,27 @@ export function parseCxml(raw: string): CxmlParseResult {
       statusText: status?.attributes["text"] ?? null,
       startPageUrl: textOf(descend(posResponse, "StartPage", "URL")),
     };
+  } else if (messageNode !== null) {
+    const pom = child(messageNode, "PunchOutOrderMessage");
+    documentType = messageNode.children.find((c) => c.name !== "Status")?.name ?? "Message";
+    if (pom !== null) {
+      const cartHeader = child(pom, "PunchOutOrderMessageHeader");
+      cart = {
+        buyerCookie: textOf(child(pom, "BuyerCookie")),
+        operationAllowed: cartHeader?.attributes["operationAllowed"] ?? null,
+        total: readMoney(child(cartHeader, "Total")),
+        shipping: readMoney(child(cartHeader, "Shipping")),
+        tax: readMoney(child(cartHeader, "Tax")),
+        items: children(pom, "ItemIn").map(readItem),
+      };
+    } else {
+      issues.push(
+        issue("warning", "UNSUPPORTED_MESSAGE", `Message payload <${documentType}> is not PunchOutOrderMessage: only the header was checked.`, { segment: documentType }),
+      );
+    }
   } else {
     issues.push(
-      issue("error", "MISSING_BODY", "cXML document contains neither <Request> nor <Response>.", { segment: "cXML", expected: "Request or Response" }),
+      issue("error", "MISSING_BODY", "cXML document contains none of <Request>, <Response> or <Message>.", { segment: "cXML", expected: "Request, Response or Message" }),
     );
   }
 
@@ -496,10 +547,12 @@ export function parseCxml(raw: string): CxmlParseResult {
     payloadId,
     timestamp,
     documentType,
+    deploymentMode: (request ?? responseNode ?? messageNode)?.attributes["deploymentMode"] ?? null,
     from,
     to,
     sender,
     punchOutSetup,
+    cart,
     order,
     response,
     issues,

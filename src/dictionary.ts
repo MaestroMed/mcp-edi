@@ -53,13 +53,13 @@ export const SEGMENTS: SegmentInfo[] = [
     purpose:
       "Opens the interchange: syntax identifier and version, sender and recipient identification, preparation date/time and the interchange control reference echoed by UNZ.",
     keyElements: [
-      { ref: "S001", name: "Syntax identifier", notes: 'e.g. "UNOA:4"' },
+      { ref: "S001", name: "Syntax identifier", notes: 'e.g. "UNOC:3"' },
       { ref: "S002", name: "Interchange sender", notes: "id + qualifier (e.g. GLN with qualifier 14)" },
       { ref: "S003", name: "Interchange recipient" },
       { ref: "S004", name: "Date/time of preparation", notes: "YYMMDD:HHMM" },
       { ref: "0020", name: "Interchange control reference", notes: "must match UNZ" },
     ],
-    example: "UNB+UNOA:4+5450534000024:14+5412345000013:14+260715:0930+ICR0001'",
+    example: "UNB+UNOC:3+5450534000024:14+5412345000013:14+260715:0930+ICR0001'",
     usedIn: ["all interchanges"],
   },
   {
@@ -193,7 +193,7 @@ export const SEGMENTS: SegmentInfo[] = [
       { ref: "C212.7140", name: "Item number", notes: "usually the GTIN" },
       { ref: "C212.7143", name: "Item number type", notes: "EN, SA, BP" },
     ],
-    example: "LIN+1++8718123400015:EN'",
+    example: "LIN+1++8718123400011:EN'",
     usedIn: ["ORDERS", "INVOIC", "DESADV", "ORDRSP"],
   },
   {
@@ -421,7 +421,7 @@ export const SEGMENTS: SegmentInfo[] = [
       { ref: "7405", name: "Identity number qualifier", notes: "BJ SSCC, BN serial, BX batch" },
       { ref: "C208.7402", name: "Identity number" },
     ],
-    example: "GIN+BJ+340123450000000018'",
+    example: "GIN+BJ+340123450000000017'",
     usedIn: ["DESADV"],
   },
   {
@@ -693,7 +693,7 @@ export const SEGMENTS: SegmentInfo[] = [
       { ref: "PO104", name: "Unit price" },
       { ref: "PO106+", name: "Product id qualifier/value pairs", notes: "EN, VP, BP, UP" },
     ],
-    example: "PO1*1*48*EA*12.5**EN*8718123400015~",
+    example: "PO1*1*48*EA*12.5**EN*8718123400011~",
     usedIn: ["850"],
   },
   {
@@ -707,7 +707,7 @@ export const SEGMENTS: SegmentInfo[] = [
       { ref: "IT104", name: "Unit price" },
       { ref: "IT106+", name: "Product id qualifier/value pairs" },
     ],
-    example: "IT1*1*48*EA*12.5**EN*8718123400015~",
+    example: "IT1*1*48*EA*12.5**EN*8718123400011~",
     usedIn: ["810"],
   },
   {
@@ -785,7 +785,7 @@ export const SEGMENTS: SegmentInfo[] = [
       { ref: "LIN02", name: "Product id qualifier", notes: "EN, VP, UP, LT" },
       { ref: "LIN03", name: "Product id" },
     ],
-    example: "LIN**EN*8718123400015~",
+    example: "LIN**EN*8718123400011~",
     usedIn: ["856", "810"],
   },
   {
