@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cXML SYSTEM "http://xml.cxml.org/schemas/cXML/1.2.014/cXML.dtd">
+<cXML payloadID="20260715140500.43@acme.example" timestamp="2026-07-15T14:05:00-05:00">
+  <Header>
+    <From>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000001</Identity>
+      </Credential>
+    </From>
+    <To>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000002</Identity>
+      </Credential>
+    </To>
+    <Sender>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000001</Identity>
+        <SharedSecret>not-a-real-secret</SharedSecret>
+      </Credential>
+      <UserAgent>Acme Procurement 9.1</UserAgent>
+    </Sender>
+  </Header>
+  <Request deploymentMode="test">
+    <OrderRequest>
+      <OrderRequestHeader orderID="PO-2026-0051" orderDate="2026-07-15T14:05:00-05:00" type="new">
+        <Total>
+          <Money currency="USD">228.00</Money>
+        </Total>
+        <ShipTo>
+          <Address addressID="DC-04">
+            <Name xml:lang="en">ACME Corp Distribution Center</Name>
+            <PostalAddress>
+              <Street>100 Industrial Way</Street>
+              <City>Springfield</City>
+              <State>IL</State>
+              <PostalCode>62704</PostalCode>
+              <Country isoCountryCode="US">United States</Country>
+            </PostalAddress>
+          </Address>
+        </ShipTo>
+      </OrderRequestHeader>
+      <ItemOut quantity="12" lineNumber="1">
+        <ItemID>
+          <SupplierPartID>WID-M</SupplierPartID>
+        </ItemID>
+        <ItemDetail>
+          <UnitPrice>
+            <Money currency="USD">13.10</Money>
+          </UnitPrice>
+          <Description xml:lang="en">Industrial widget size M</Description>
+          <UnitOfMeasure>EA</UnitOfMeasure>
+          <Classification domain="UNSPSC">31161500</Classification>
+        </ItemDetail>
+      </ItemOut>
+      <ItemOut quantity="4" lineNumber="2">
+        <ItemID>
+          <SupplierPartID>WID-L</SupplierPartID>
+        </ItemID>
+        <ItemDetail>
+          <UnitPrice>
+            <Money currency="USD">19.50</Money>
+          </UnitPrice>
+          <Description xml:lang="en">Industrial widget size L</Description>
+          <UnitOfMeasure>EA</UnitOfMeasure>
+          <Classification domain="UNSPSC">31161500</Classification>
+        </ItemDetail>
+      </ItemOut>
+    </OrderRequest>
+  </Request>
+</cXML>

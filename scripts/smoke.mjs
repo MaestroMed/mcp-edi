@@ -1,36 +1,28 @@
 #!/usr/bin/env node
 /**
  * Smoke test: launch the compiled server on stdio and verify the MCP
- * handshake end to end — initialize, tools/list (all six tools present),
- * and one real tools/call round-trip.
+ * handshake end to end — initialize, tools/list, and two real tools/call
+ * round-trips.
  *
  * Usage: npm run build && npm run smoke
  */
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 
 const EXPECTED_TOOLS = [
+  "validate_message",
+  "check_punchout_session",
+  "create_acknowledgement",
   "parse_edifact",
   "parse_x12",
   "parse_cxml",
-  "validate_message",
   "explain_segment",
   "generate_edifact",
 ];
 
-const SAMPLE_EDIFACT = [
-  "UNB+UNOA:4+ACMECORP:ZZ+GLOBEXSUP:ZZ+260715:0930+REF001'",
-  "UNH+1+ORDERS:D:96A:UN'",
-  "BGM+220+PO-1+9'",
-  "DTM+137:20260715:102'",
-  "NAD+BY+5450534000024::9'",
-  "LIN+1++8718123400015:EN'",
-  "QTY+21:5:PCE'",
-  "UNS+S'",
-  "UNT+8+1'",
-  "UNZ+1+REF001'",
-].join("\n");
+const sample = (name) => readFileSync(new URL(`../samples/${name}`, import.meta.url), "utf8");
 
 const child = spawn(process.execPath, ["dist/server.js"], {
   stdio: ["pipe", "pipe", "inherit"],
@@ -93,20 +85,19 @@ try {
   const names = (list.result?.tools ?? []).map((tool) => tool.name).sort();
   assert(
     JSON.stringify(names) === JSON.stringify([...EXPECTED_TOOLS].sort()),
-    `tools/list exposes exactly the 6 expected tools (got: ${names.join(", ")})`,
+    `tools/list exposes the ${EXPECTED_TOOLS.length} expected tools (got: ${names.join(", ")})`,
   );
 
-  // 3. one real call
-  const call = await request(3, "tools/call", {
-    name: "parse_edifact",
-    arguments: { message: SAMPLE_EDIFACT },
-  });
-  const text = call.result?.content?.[0]?.text ?? "";
-  const parsed = JSON.parse(text);
-  assert(parsed.valid === true, "parse_edifact call returns a valid parse");
-  assert(parsed.messages?.[0]?.type === "ORDERS", "parse_edifact recognizes ORDERS");
+  // 3. two real calls
+  const validate = async (id, name) => {
+    const call = await request(id, "tools/call", { name: "validate_message", arguments: { message: sample(name) } });
+    return JSON.parse(call.result?.content?.[0]?.text ?? "{}");
+  };
+  assert((await validate(3, "orders.edi")).valid === true, "validate_message accepts samples/orders.edi");
+  const broken = await validate(4, "broken/orders.edi");
+  assert(broken.valid === false && broken.issues.length === 5, "validate_message finds the 5 faults of samples/broken/orders.edi");
 
-  console.log("\nSmoke test passed: MCP handshake + 6 tools + live tool call.");
+  console.log(`\nSmoke test passed: MCP handshake, ${EXPECTED_TOOLS.length} tools, live calls.`);
   child.kill();
   process.exit(0);
 } catch (error) {

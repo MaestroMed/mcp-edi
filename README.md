@@ -1,88 +1,99 @@
 # mcp-edi
 
-**EDI meets AI agents: give Claude the ability to read, validate and write EDIFACT, ANSI X12 and cXML.**
+**Ask Claude why a trading partner refused your EDI file, and get the segment, the position and the reason.**
 
-An [MCP](https://modelcontextprotocol.io) server that turns 40 years of B2B message formats into something an AI agent can work with natively — built by an EDI consultant with 20 years of EDIFACT/X12/cXML integrations behind him.
+An [MCP](https://modelcontextprotocol.io) server that checks EDIFACT, ANSI X12 and cXML the way an EDI analyst does. The model does the talking; the checks are plain code, so counters, dates, check digits and totals are computed, not guessed.
 
 ![CI](https://github.com/MaestroMed/mcp-edi/actions/workflows/ci.yml/badge.svg)
-![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen)
+![Node](https://img.shields.io/badge/node-%E2%89%A522-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 
-The parsers are **written by hand** — no EDI library, no XML dependency. Tokenizing UNA service strings, deducing X12 delimiters from the ISA header, verifying UNT/SE/GE/UNZ/IEA control counters: that *is* the point. The only runtime dependencies are the official MCP SDK and zod.
+## What it finds
 
-## Quick start
+This order looks fine at first sight ([samples/broken/orders.edi](samples/broken/orders.edi)). `validate_message` returns:
+
+| Position | Finding |
+|---|---|
+| 5 | `DTM` value `20260231` is not a real date |
+| 13 | `IMD` is misplaced: UN/EDIFACT D.96A ORDERS does not allow it after `QTY` |
+| 15 | Item `8718123400023` is not a valid GTIN: its check digit is wrong |
+| 20 | `CNT+2` declares 3 lines, the message contains 2 |
+| 21 | `UNT` declares 19 segments, the message contains 20 |
+
+And this is a PunchOut session where the cart never reaches the requisition ([samples/broken](samples/broken)). Each document looks plausible; `check_punchout_session` compares them:
+
+- the cart returns a `BuyerCookie` that differs from the one the session was opened with;
+- `From` and `To` were not swapped on the way back;
+- the purchase order drops the `SupplierPartAuxiliaryID` of the cart, so the supplier cannot find the configuration;
+- the price changed between cart and order;
+- the cart carries a `SharedSecret` although it travels through the user's browser.
+
+## Install
+
+Needs Node.js 22 or later.
+
+**Claude Code**
 
 ```bash
-git clone https://github.com/MaestroMed/mcp-edi.git
-cd mcp-edi
-npm install && npm run build
+claude mcp add edi -- npx -y github:MaestroMed/mcp-edi
 ```
 
-### Claude Desktop / Claude Code
-
-Add to `claude_desktop_config.json` (or `.mcp.json` for Claude Code):
+**Claude Desktop** and other clients: add this to the MCP configuration, then restart.
 
 ```json
 {
   "mcpServers": {
     "edi": {
-      "command": "node",
-      "args": ["/absolute/path/to/mcp-edi/dist/server.js"]
+      "command": "npx",
+      "args": ["-y", "github:MaestroMed/mcp-edi"]
     }
   }
 }
 ```
 
-Restart the client — six EDI tools appear.
+To let it read files from one folder instead of pasting them, add `"--allow-dir", "/path/to/edi-files"` to `args`. Without that option it reads no file at all.
 
 ## Tools
 
 | Tool | What it does |
 |---|---|
-| `parse_edifact` | Raw UN/EDIFACT → structured JSON. UNA-aware (custom separators, release character), UNB/UNZ + UNH/UNT envelopes, type recognition (ORDERS, DESADV, INVOIC, ORDRSP...), UNT/UNZ counter checks. |
-| `parse_x12` | Raw ANSI X12 → structured JSON. Delimiters deduced from the ISA itself, ISA/GS/ST hierarchy, type recognition (850, 856, 810, 997...), SE/GE/IEA counter and control-number checks. |
-| `parse_cxml` | cXML e-procurement → JSON: PunchOutSetupRequest/Response and OrderRequest, From/To/Sender credentials, items and amounts. SharedSecret values are detected but **never echoed**. |
-| `validate_message` | Auto-detects the standard, verifies envelope structure, mandatory segments per message type, and every counter. Returns actionable errors/warnings: segment, position, expected, found. |
-| `explain_segment` | Built-in dictionary — 35 EDIFACT + 28 X12 segments. `BGM`? `HL`? `AK9`? Plain-English role, key elements, realistic example. Ambiguous tags (`DTM`, `LIN`) return both standards. |
-| `generate_edifact` | Simple JSON (parties, dates, line items) → valid EDIFACT ORDERS D.96A interchange with correct envelopes, escaping and counters. Round-trips through `parse_edifact` with zero issues. |
+| `validate_message` | Detects the standard and lists errors and warnings with segment, position, expected and found. Also says what it did **not** check. |
+| `check_punchout_session` | Compares the cXML documents of one PunchOut session: setup request, response, returned cart, purchase order. |
+| `create_acknowledgement` | Writes the X12 997 or EDIFACT CONTRL for a received interchange. Returned as text, never sent. |
+| `parse_edifact` `parse_x12` `parse_cxml` | Raw message to compact JSON, with paging for long files. `SharedSecret` values are never returned. |
+| `explain_segment` | What a segment is for, with an example, plus its official layout in the UN/EDIFACT directory you name. |
+| `generate_edifact` | A valid ORDERS D.96A from a simple JSON order, for tests. |
 
-## Example session
+## What is checked, and what is not
 
-> **You:** Our supplier says our order file is broken. Here it is: *(pastes EDIFACT)*
->
-> **Claude** *(calls `validate_message`)*: The interchange is invalid — two problems:
-> 1. `UNT` declares **18** segments but the message contains **20** (`UNT_COUNT_MISMATCH`, position 21). Your mapper is not counting the two `PRI` segments added last week.
-> 2. `UNZ` control reference `ICR0002` does not match `UNB` reference `ICR0001` — the envelope was rebuilt from a stale template.
->
-> **You:** Fix the counters and show me what line 2 orders.
->
-> **Claude** *(calls `parse_edifact`)*: Line 2 orders **24 PCE** of EAN `8718123400022` ("Industrial widget size L") at **15.75 EUR** net.
+| | Checked | Not checked |
+|---|---|---|
+| **EDIFACT** | Envelopes (`UNB`, `UNG`, `UNH`), counters, references. Segment order, mandatory data, repetitions, types and lengths against the official UN directory. | Code list values. Directories and messages that are not bundled get the envelope and content checks only. |
+| **X12** | Envelopes (`ISA`, `GS`, `ST`), fixed ISA widths, control numbers, key mandatory elements, `HL` hierarchy, order and invoice totals. | Segment order, repetitions and code lists: the X12 guides are licensed and cannot be bundled. |
+| **cXML** | Credentials, mandatory fields, amounts, currencies, totals, and the four steps of a PunchOut session. | The full DTD. |
+| **All** | Real dates, numbers, GTIN, GLN and SSCC check digits, line counts. | **Your partner's own implementation guide.** A message can be valid here and still be refused by a partner who wants more. |
 
-## Why
+Bundled UN/EDIFACT directories: D.96A, D.97A, D.99B, D.00B, D.01B, D.02B, D.05A, D.08A, D.10A, D.13B, D.16B, D.18B, D.20B, D.21B, D.24A.
+Bundled messages: APERAK, DELFOR, DELJIT, DESADV, IFTMIN, IFTSTA, INVOIC, INVRPT, ORDERS, ORDRSP, PRICAT, RECADV, REMADV, SLSRPT.
 
-EDI is not legacy — it is the installed base of world trade. Every retailer, carrier and marketplace still speaks EDIFACT or X12, and every e-procurement platform speaks cXML. What *is* changing is who reads these messages: agents are starting to negotiate, order and invoice on behalf of companies.
+## Your data
 
-Agent-to-agent commerce will not replace the EDI rails; it will drive them. The missing piece is a translation layer the agent can trust — deterministic parsing, real envelope validation, counters checked, nothing hallucinated. That layer is what this server provides: the LLM does the reasoning, the parsers do the arithmetic.
+The server runs on your machine, opens no network connection and writes no file. The text of a message does go through the AI model you use, like anything else in the conversation: remove personal data first if your agreement with the model provider does not cover it.
 
 ## Development
 
 ```bash
-npm test        # vitest — 81 tests: nominal, custom UNA separators, truncated
-                # messages, wrong counters, generate→parse round-trips
-npm run build   # tsc, strict mode
-npm run smoke   # spawns the compiled server, runs the MCP handshake on stdio,
-                # checks tools/list and a live tools/call
+npm install     # also builds
+npm test        # unit tests, every sample, planted faults, file access
+npm run smoke   # starts the built server and talks MCP to it
 ```
 
-`samples/` contains six anonymized messages (ACME Corp / Globex — fictional data only): ORDERS, DESADV, INVOIC, 850, 856, PunchOutSetupRequest. Every sample validates clean; the test suite enforces it.
+- The parsers are written by hand; the only runtime dependencies are the official MCP SDK and zod.
+- `samples/` holds fictional messages that must validate without a single warning, and `samples/broken/` the same ones with planted faults that must all be found.
+- `src/data/` is generated from the public [UNECE directories](https://unece.org/trade/uncefact/unedifact/download) by `npm run structures -- <folder>`.
 
-## Roadmap
-
-- **AS2 headers inspector** — MDN, MIC and disposition debugging for transport-level issues
-- **Peppol UBL** — parse and validate BIS 3.0 invoices/orders
-- **SAP IDoc** — ORDERS05/DESADV parsing from flat-file IDocs
+Found a message it misreads? Open an issue with an anonymised extract.
 
 ## License
 
-[MIT](LICENSE) — Mehdi Nafaa
+[MIT](LICENSE) — Mehdi Nafaa. UN/EDIFACT directories © United Nations Economic Commission for Europe.

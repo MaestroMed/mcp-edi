@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cXML SYSTEM "http://xml.cxml.org/schemas/cXML/1.2.014/cXML.dtd">
+<cXML payloadID="20260715094118.78@globex.example" timestamp="2026-07-15T09:41:18-05:00">
+  <Header>
+    <From>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000001</Identity>
+      </Credential>
+    </From>
+    <To>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000002</Identity>
+      </Credential>
+    </To>
+    <Sender>
+      <Credential domain="NetworkID">
+        <Identity>AN01000000001</Identity>
+        <SharedSecret>not-a-real-secret</SharedSecret>
+      </Credential>
+      <UserAgent>Globex Store 4.2</UserAgent>
+    </Sender>
+  </Header>
+  <Message deploymentMode="test">
+    <PunchOutOrderMessage>
+      <BuyerCookie>1CX3-2026-07-15</BuyerCookie>
+      <PunchOutOrderMessageHeader operationAllowed="edit">
+        <Total>
+          <Money currency="USD">228.00</Money>
+        </Total>
+      </PunchOutOrderMessageHeader>
+      <ItemIn quantity="12">
+        <ItemID>
+          <SupplierPartID>WID-M</SupplierPartID>
+          <SupplierPartAuxiliaryID>CFG-5521-A</SupplierPartAuxiliaryID>
+        </ItemID>
+        <ItemDetail>
+          <UnitPrice>
+            <Money currency="USD">12,50</Money>
+          </UnitPrice>
+          <Description xml:lang="en">Industrial widget size M</Description>
+          <UnitOfMeasure>EA</UnitOfMeasure>
+          <Classification domain="UNSPSC">311615</Classification>
+        </ItemDetail>
+      </ItemIn>
+      <ItemIn quantity="4">
+        <ItemID>
+          <SupplierPartID>WID-L</SupplierPartID>
+        </ItemID>
+        <ItemDetail>
+          <UnitPrice>
+            <Money currency="USD">19.50</Money>
+          </UnitPrice>
+          <Description xml:lang="en">Industrial widget size L</Description>
+          <UnitOfMeasure>EA</UnitOfMeasure>
+          <Classification domain="UNSPSC">31161500</Classification>
+        </ItemDetail>
+      </ItemIn>
+    </PunchOutOrderMessage>
+  </Message>
+</cXML>

@@ -7,7 +7,7 @@ const NOMINAL_850 = [
   "GS*PO*ACMECORP*GLOBEXSUP*20260715*0930*42*X*004010~",
   "ST*850*0001~",
   "BEG*00*NE*PO-1**20260715~",
-  "PO1*1*48*EA*12.5**EN*8718123400015~",
+  "PO1*1*48*EA*12.5**EN*8718123400011~",
   "CTT*1~",
   "SE*5*0001~",
   "GE*1*42~",
@@ -141,7 +141,7 @@ describe("parseX12 — truncated input", () => {
   });
 
   it("rejects input that is not X12 at all", () => {
-    const result = parseX12("UNB+UNOA:4+A+B+260101:0900+R1'");
+    const result = parseX12("UNB+UNOC:3+A+B+260101:0900+R1'");
     expect(result.valid).toBe(false);
     expect(result.issues[0]!.code).toBe("NOT_X12");
   });

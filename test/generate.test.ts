@@ -13,8 +13,8 @@ const BASE_INPUT: OrdersInput = {
   buyer: { id: "5450534000024" },
   supplier: { id: "5412345000013" },
   items: [
-    { itemNumber: "8718123400015", description: "Industrial widget size M", quantity: 48, unitPrice: 12.5 },
-    { itemNumber: "8718123400022", description: "Industrial widget size L", quantity: 24, unit: "PCE", unitPrice: 15.75 },
+    { itemNumber: "8718123400011", description: "Industrial widget size M", quantity: 48, unitPrice: 12.5 },
+    { itemNumber: "8718123400028", description: "Industrial widget size L", quantity: 24, unit: "PCE", unitPrice: 15.75 },
   ],
   interchangeRef: "ICR0001",
   messageRef: "ME000001",
@@ -24,7 +24,7 @@ describe("generateOrders — structure", () => {
   it("produces a full UNA + UNB...UNZ interchange", () => {
     const message = generateOrders(BASE_INPUT);
     expect(message.startsWith("UNA:+.? '")).toBe(true);
-    expect(message).toContain("UNB+UNOA:4+ACMECORP:ZZ+GLOBEXSUP:ZZ+");
+    expect(message).toContain("UNB+UNOC:3+ACMECORP:ZZ+GLOBEXSUP:ZZ+");
     expect(message).toContain("UNH+ME000001+ORDERS:D:96A:UN'");
     expect(message).toContain("BGM+220+PO-2026-0042+9'");
     expect(message).toContain("DTM+137:20260715:102'");
