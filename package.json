@@ -1,7 +1,7 @@
 {
   "name": "mcp-edi",
-  "version": "0.1.0",
-  "description": "MCP server that gives AI agents the ability to read, validate and write EDI: EDIFACT, ANSI X12 and cXML. Hand-rolled parsers, zero heavy dependencies.",
+  "version": "0.2.0",
+  "description": "MCP server that checks EDI like an EDI analyst would: EDIFACT against the official UN directories, ANSI X12, and whole cXML PunchOut sessions. Also parses, explains, acknowledges and generates.",
   "type": "module",
   "license": "MIT",
   "author": "Mehdi Nafaa",
@@ -16,7 +16,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "build": "tsc",
@@ -24,7 +24,9 @@
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
     "start": "node dist/server.js",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm test",
+    "prepare": "npm run build",
+    "structures": "node scripts/build-structures.mjs"
   },
   "keywords": [
     "mcp",
@@ -37,15 +39,26 @@
     "e-procurement",
     "punchout",
     "supply-chain",
-    "claude"
+    "claude",
+    "un-edifact",
+    "997",
+    "contrl"
   ],
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
-    "zod": "^4.4.3"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.10.1",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.10"
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "homepage": "https://github.com/MaestroMed/mcp-edi#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaestroMed/mcp-edi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MaestroMed/mcp-edi/issues"
   }
 }
