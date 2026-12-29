@@ -110,6 +110,7 @@ describe("parseCxml — PunchOutSetupRequest", () => {
     expect(result.punchOutSetup).toEqual({
       operation: "create",
       buyerCookie: "1CX3-2026-07-15-42",
+      itemCount: 0,
       browserFormPostUrl: "https://procurement.acme.example/punchout/return",
     });
   });
@@ -136,6 +137,7 @@ describe("parseCxml — OrderRequest", () => {
     const items = parseCxml(ORDER_REQUEST).order!.items;
     expect(items).toHaveLength(2);
     expect(items[0]).toEqual({
+      hasPriceBasis: false,
       lineNumber: "1",
       quantity: "48",
       supplierPartId: "W-1001",

@@ -3,12 +3,12 @@ import { describe, expect, it } from "vitest";
 import { parseEdifact } from "../src/edifact.js";
 
 const NOMINAL_ORDERS = [
-  "UNB+UNOA:4+ACMECORP:ZZ+GLOBEXSUP:ZZ+260715:0930+REF001'",
+  "UNB+UNOC:3+ACMECORP:ZZ+GLOBEXSUP:ZZ+260715:0930+REF001'",
   "UNH+1+ORDERS:D:96A:UN'",
   "BGM+220+PO-1+9'",
   "DTM+137:20260715:102'",
   "NAD+BY+5450534000024::9'",
-  "LIN+1++8718123400015:EN'",
+  "LIN+1++8718123400011:EN'",
   "QTY+21:5:PCE'",
   "UNS+S'",
   "UNT+8+1'",
@@ -63,7 +63,7 @@ describe("parseEdifact — UNA custom separators", () => {
   it("honours all six UNA service characters", () => {
     const custom = [
       "UNA|^,!*~",
-      "UNB^UNOA|4^SND^RCV^260101|0900^REF9~",
+      "UNB^UNOC|3^SND^RCV^260101|0900^REF9~",
       "UNH^1^ORDERS|D|96A|UN~",
       "BGM^220^PO-2^9~",
       "DTM^137|20260101|102~",
@@ -90,7 +90,7 @@ describe("parseEdifact — UNA custom separators", () => {
   it("honours a custom release character", () => {
     const custom = [
       "UNA|^,!*~",
-      "UNB^UNOA|4^SND^RCV^260101|0900^R1~",
+      "UNB^UNOC|3^SND^RCV^260101|0900^R1~",
       "UNH^1^ORDERS|D|96A|UN~",
       "BGM^220^PO!^42^9~", // order number contains an escaped element separator
       "UNT^3^1~",
@@ -105,7 +105,7 @@ describe("parseEdifact — UNA custom separators", () => {
 describe("parseEdifact — release character (default ?)", () => {
   it("unescapes ?+ ?: ?' and ?? inside data", () => {
     const doc = [
-      "UNB+UNOA:4+SND+RCV+260101:0900+R1'",
+      "UNB+UNOC:3+SND+RCV+260101:0900+R1'",
       "UNH+1+ORDERS:D:96A:UN'",
       "BGM+220+PO?+42?:A???'?B+9'",
       "UNT+3+1'",
@@ -172,7 +172,7 @@ describe("parseEdifact — truncated input", () => {
 describe("parseEdifact — multi-message interchange", () => {
   it("parses two messages and checks the UNZ count against both", () => {
     const doc = [
-      "UNB+UNOA:4+SND+RCV+260101:0900+R1'",
+      "UNB+UNOC:3+SND+RCV+260101:0900+R1'",
       "UNH+1+ORDERS:D:96A:UN'",
       "BGM+220+PO-1+9'",
       "UNT+3+1'",

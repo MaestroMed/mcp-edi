@@ -87,6 +87,8 @@ export interface X12FunctionalGroup {
 
 export interface X12ParseResult {
   standard: "X12";
+  /** A file may hold several interchanges; delimiters and header describe the first. */
+  interchangeCount: number;
   delimiters: X12Delimiters;
   header: X12InterchangeHeader | null;
   functionalGroups: X12FunctionalGroup[];
@@ -150,11 +152,38 @@ function parseCount(value: string | null): number | null {
 // ---------------------------------------------------------------------------
 
 export function parseX12(raw: string): X12ParseResult {
-  const issues: Issue[] = [];
-  const input = raw.replace(/^\uFEFF/, "").trimStart();
+  const parts: X12ParseResult[] = [];
+  let rest = raw.replace(/^\uFEFF/, "").trimStart();
+  let offset = 0;
+  do {
+    const { result, remainder } = parseInterchange(rest, offset);
+    parts.push(result);
+    offset += result.segmentCount;
+    rest = remainder;
+  } while (rest !== "");
+  const first = parts[0] as X12ParseResult;
+  if (parts.length === 1) return first;
 
-  const empty = (delims: X12Delimiters): X12ParseResult => ({
+  const issues = parts.flatMap((p) => p.issues);
+  const segments = parts.flatMap((p) => p.segments);
+  return {
+    ...first,
+    interchangeCount: parts.length,
+    functionalGroups: parts.flatMap((p) => p.functionalGroups),
+    segments,
+    segmentCount: segments.length,
+    issues,
+    valid: isValid(issues),
+  };
+}
+
+/** Parse up to the end of the first interchange; `remainder` starts at the next one. */
+function parseInterchange(input: string, offset: number): { result: X12ParseResult; remainder: string } {
+  const issues: Issue[] = [];
+
+  const emptyResult = (delims: X12Delimiters): X12ParseResult => ({
     standard: "X12",
+    interchangeCount: 1,
     delimiters: delims,
     header: null,
     functionalGroups: [],
@@ -164,6 +193,7 @@ export function parseX12(raw: string): X12ParseResult {
     issues,
     valid: isValid(issues),
   });
+  const empty = (delims: X12Delimiters) => ({ result: emptyResult(delims), remainder: "" });
 
   if (!input.startsWith("ISA")) {
     issues.push(
@@ -220,10 +250,18 @@ export function parseX12(raw: string): X12ParseResult {
   };
 
   // --- Split into segments ---
-  const rawSegments = input
-    .split(segmentTerminator)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  const rawSegments: string[] = [];
+  let remainder = "";
+  let consumed = 0;
+  for (const piece of input.split(segmentTerminator)) {
+    const text = piece.trim();
+    if (rawSegments.length > 0 && text.startsWith("ISA")) {
+      remainder = input.slice(consumed).trimStart();
+      break;
+    }
+    if (text.length > 0) rawSegments.push(text);
+    consumed += piece.length + 1;
+  }
 
   const segments: X12Segment[] = rawSegments.map((rawSeg, i) => {
     const parts = rawSeg.split(elementSep);
@@ -234,7 +272,7 @@ export function parseX12(raw: string): X12ParseResult {
       }
       return el;
     });
-    return { tag, elements, raw: rawSeg, position: i + 1 };
+    return { tag, elements, raw: rawSeg, position: offset + i + 1 };
   });
 
   // --- ISA header (fixed structure, 16 elements) ---
@@ -442,8 +480,9 @@ export function parseX12(raw: string): X12ParseResult {
     );
   }
 
-  return {
+  const result: X12ParseResult = {
     standard: "X12",
+    interchangeCount: 1,
     delimiters,
     header,
     functionalGroups,
@@ -453,4 +492,5 @@ export function parseX12(raw: string): X12ParseResult {
     issues,
     valid: isValid(issues),
   };
+  return { result, remainder };
 }

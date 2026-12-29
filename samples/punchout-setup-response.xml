@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cXML SYSTEM "http://xml.cxml.org/schemas/cXML/1.2.014/cXML.dtd">
+<cXML payloadID="20260715093002.77@globex.example" timestamp="2026-07-15T09:30:02-05:00">
+  <Response>
+    <Status code="200" text="OK"/>
+    <PunchOutSetupResponse>
+      <StartPage>
+        <URL>https://store.globex.example/punchout/session/8f2c41</URL>
+      </StartPage>
+    </PunchOutSetupResponse>
+  </Response>
+</cXML>

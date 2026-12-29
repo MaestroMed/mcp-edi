@@ -8,6 +8,7 @@
  * UNB/UNZ interchange reference pairing.
  */
 
+import { isCompactDate } from "./identifiers.js";
 import { type Issue, isValid, issue } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -93,13 +94,15 @@ export interface EdifactMessage {
 }
 
 export interface EdifactTrailer {
-  /** Message count declared in UNZ. */
+  /** Count declared in UNZ: functional groups when UNG is used, else messages. */
   messageCount: number | null;
   controlReference: string | null;
 }
 
 export interface EdifactParseResult {
   standard: "EDIFACT";
+  /** A file may hold several interchanges; header and trailer describe the first. */
+  interchangeCount: number;
   unaPresent: boolean;
   separators: EdifactSeparators;
   header: EdifactInterchangeHeader | null;
@@ -211,11 +214,38 @@ function parseCount(value: string | null): number | null {
 // ---------------------------------------------------------------------------
 
 export function parseEdifact(raw: string): EdifactParseResult {
+  const parts: EdifactParseResult[] = [];
+  let rest = raw.replace(/^\uFEFF/, "").trimStart();
+  let offset = 0;
+  do {
+    const { result, remainder } = parseInterchange(rest, offset);
+    parts.push(result);
+    offset += result.segmentCount;
+    rest = remainder;
+  } while (rest !== "");
+  const first = parts[0] as EdifactParseResult;
+  if (parts.length === 1) return first;
+
+  const issues = parts.flatMap((p) => p.issues);
+  const segments = parts.flatMap((p) => p.segments);
+  return {
+    ...first,
+    interchangeCount: parts.length,
+    messages: parts.flatMap((p) => p.messages),
+    segments,
+    segmentCount: segments.length,
+    issues,
+    valid: isValid(issues),
+  };
+}
+
+/** Parse up to the end of the first interchange; `remainder` starts at the next one. */
+function parseInterchange(raw: string, offset: number): { result: EdifactParseResult; remainder: string } {
   const issues: Issue[] = [];
   let separators = { ...DEFAULT_SEPARATORS };
   let unaPresent = false;
 
-  let body = raw.replace(/^\uFEFF/, "").trimStart();
+  let body = raw;
 
   if (body.startsWith("UNA")) {
     if (body.length < 9) {
@@ -243,21 +273,35 @@ export function parseEdifact(raw: string): EdifactParseResult {
         found: afterUna.slice(0, 12) || "(empty input)",
       }),
     );
-    return finalize(unaPresent, separators, null, [], null, [], issues);
+    return { result: finalize(unaPresent, separators, null, [], null, [], issues), remainder: "" };
   }
 
   // Split into segments, tolerating newlines used as visual formatting.
-  const rawSegments = splitPreservingRelease(body, separators.segment, separators.release)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  const pieces = splitPreservingRelease(body, separators.segment, separators.release);
+  const rawSegments: string[] = [];
+  let remainder = "";
+  let consumed = 0;
+  let headerSeen = false;
+  for (const piece of pieces) {
+    const text = piece.trim();
+    if (headerSeen && /^UN[AB]/.test(text)) {
+      remainder = body.slice(consumed).trimStart();
+      break;
+    }
+    if (text.startsWith("UNB")) headerSeen = true;
+    if (text.length > 0) rawSegments.push(text);
+    consumed += piece.length + 1;
+  }
 
-  const segments: EdifactSegment[] = rawSegments.map((s, i) => parseSegment(s, i + 1, separators));
+  const segments: EdifactSegment[] = rawSegments.map((s, i) => parseSegment(s, offset + i + 1, separators));
 
   // ---- Envelope walk ----
   let header: EdifactInterchangeHeader | null = null;
   let trailer: EdifactTrailer | null = null;
   const messages: EdifactMessage[] = [];
   let open: { unh: EdifactSegment; segments: EdifactSegment[] } | null = null;
+  let groupCount = 0;
+  let group: { reference: string | null; firstMessage: number } | null = null;
 
   for (const seg of segments) {
     switch (seg.tag) {
@@ -302,10 +346,32 @@ export function parseEdifact(raw: string): EdifactParseResult {
         };
         break;
       }
+      case "UNG": {
+        groupCount++;
+        group = { reference: componentAt(seg, 4), firstMessage: messages.length };
+        break;
+      }
+      case "UNE": {
+        if (group === null) {
+          issues.push(issue("error", "ORPHAN_UNE", `UNE at position ${seg.position} without a matching UNG.`, { segment: "UNE", position: seg.position, expected: "UNG before UNE" }));
+          break;
+        }
+        const declared = parseCount(componentAt(seg, 0));
+        const actual = messages.length - group.firstMessage;
+        if (declared !== null && declared !== actual) {
+          issues.push(issue("error", "UNE_COUNT_MISMATCH", `UNE declares ${declared} message(s) but the group contains ${actual}.`, { segment: "UNE", position: seg.position, expected: String(declared), found: String(actual) }));
+        }
+        const reference = componentAt(seg, 1);
+        if (reference !== null && group.reference !== null && reference !== group.reference) {
+          issues.push(issue("error", "UNE_REFERENCE_MISMATCH", `UNE group reference "${reference}" does not match UNG reference "${group.reference}".`, { segment: "UNE", position: seg.position, expected: group.reference, found: reference }));
+        }
+        group = null;
+        break;
+      }
       default: {
         if (open !== null) {
           open.segments.push(seg);
-        } else if (seg.tag !== "UNG" && seg.tag !== "UNE") {
+        } else {
           issues.push(
             issue("warning", "SEGMENT_OUTSIDE_MESSAGE", `Segment ${seg.tag} at position ${seg.position} sits outside any UNH/UNT message envelope.`, { segment: seg.tag, position: seg.position }),
           );
@@ -333,9 +399,12 @@ export function parseEdifact(raw: string): EdifactParseResult {
       issue("error", "MISSING_UNZ", "No UNZ interchange trailer found: the interchange is not properly closed (possible truncation).", { segment: "UNZ", expected: "UNZ", found: "end of input" }),
     );
   } else {
-    if (trailer.messageCount !== null && trailer.messageCount !== messages.length) {
+    // ISO 9735: UNZ counts the functional groups when UNG is used, else the messages.
+    const actual = groupCount > 0 ? groupCount : messages.length;
+    const counted = groupCount > 0 ? "functional group(s)" : "message(s)";
+    if (trailer.messageCount !== null && trailer.messageCount !== actual) {
       issues.push(
-        issue("error", "UNZ_COUNT_MISMATCH", `UNZ declares ${trailer.messageCount} message(s) but the interchange contains ${messages.length}.`, { segment: "UNZ", expected: String(trailer.messageCount), found: String(messages.length) }),
+        issue("error", "UNZ_COUNT_MISMATCH", `UNZ declares ${trailer.messageCount} ${counted} but the interchange contains ${actual}.`, { segment: "UNZ", expected: String(trailer.messageCount), found: String(actual) }),
       );
     }
     if (
@@ -349,7 +418,7 @@ export function parseEdifact(raw: string): EdifactParseResult {
     }
   }
 
-  return finalize(unaPresent, separators, header, messages, trailer, segments, issues);
+  return { result: finalize(unaPresent, separators, header, messages, trailer, segments, issues), remainder };
 }
 
 function partyFrom(seg: EdifactSegment, elementIndex: number): EdifactParty | null {
@@ -405,6 +474,7 @@ function finalize(
 ): EdifactParseResult {
   return {
     standard: "EDIFACT",
+    interchangeCount: 1,
     unaPresent,
     separators,
     header,
@@ -467,8 +537,8 @@ class OrdersInputError extends Error {}
 
 function normalizeDate(value: string, field: string): string {
   const compact = value.replaceAll("-", "");
-  if (!/^\d{8}$/.test(compact)) {
-    throw new OrdersInputError(`${field} must be "YYYYMMDD" or "YYYY-MM-DD", got "${value}".`);
+  if (!/^\d{8}$/.test(compact) || !isCompactDate(compact)) {
+    throw new OrdersInputError(`${field} must be a real date as "YYYYMMDD" or "YYYY-MM-DD", got "${value}".`);
   }
   return compact;
 }
@@ -491,10 +561,12 @@ function esc(value: string, sep: EdifactSeparators): string {
 }
 
 function formatNumber(value: number, field: string): string {
-  if (!Number.isFinite(value)) {
-    throw new OrdersInputError(`${field} must be a finite number, got "${value}".`);
+  const text = String(value);
+  // No exponent notation, and at most the 15 digits EDIFACT allows.
+  if (!/^-?\d+(\.\d+)?$/.test(text) || text.replace(/\D/g, "").length > 15) {
+    throw new OrdersInputError(`${field} must be a number of at most 15 digits, got "${value}".`);
   }
-  return String(value);
+  return text;
 }
 
 /**
@@ -531,7 +603,9 @@ export function generateOrders(input: OrdersInput): string {
   lines.push(
     seg(
       "UNB",
-      `UNOA${sep.component}4`,
+      // UNOC (ISO 8859-1) carries lower case and accents, which UNOA forbids;
+      // syntax version 3 is the one D.96A partners expect.
+      `UNOC${sep.component}3`,
       input.sender.qualifier ? `${e(input.sender.id)}${sep.component}${e(input.sender.qualifier)}` : e(input.sender.id),
       input.recipient.qualifier ? `${e(input.recipient.id)}${sep.component}${e(input.recipient.qualifier)}` : e(input.recipient.id),
       `${unbDate}${sep.component}${unbTime}`,
@@ -549,9 +623,6 @@ export function generateOrders(input: OrdersInput): string {
   if (input.freeText) {
     message.push(seg("FTX", "AAI", "", "", e(input.freeText)));
   }
-  if (input.currency) {
-    message.push(seg("CUX", `2${sep.component}${e(input.currency)}${sep.component}9`));
-  }
 
   const party = (qualifier: string, p: OrdersPartyInput) => {
     const agency = p.agency ?? "9";
@@ -561,6 +632,10 @@ export function generateOrders(input: OrdersInput): string {
   if (input.buyer) message.push(party("BY", input.buyer));
   if (input.supplier) message.push(party("SU", input.supplier));
   if (input.deliveryParty) message.push(party("DP", input.deliveryParty));
+  // CUX belongs to segment group 7, after the parties.
+  if (input.currency) {
+    message.push(seg("CUX", `2${sep.component}${e(input.currency)}${sep.component}9`));
+  }
 
   input.items.forEach((item, i) => {
     if (!item.itemNumber) throw new OrdersInputError(`items[${i}].itemNumber is required.`);
